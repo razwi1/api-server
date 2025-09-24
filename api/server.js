@@ -1,4 +1,4 @@
-// api/server.js
+// server.js
 import express from 'express';
 import multer from 'multer';
 import { createClient } from '@supabase/supabase-js';
@@ -9,43 +9,56 @@ const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
 
 if (!supabaseUrl || !supabaseAnonKey) {
-  console.error("Supabase URL or Anon Key is missing. Check your environment variables.");
-  throw new Error("Missing Supabase credentials");
+  console.error("Supabase URL or Anon Key is missing. Check your .env file.");
+  process.exit(1);
 }
 
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 const app = express();
-
-// Middleware
-app.use(express.json());
+const port = 3000;
 
 // Set up Multer for file uploads
-const storage = multer.memoryStorage();
-const upload = multer({ storage });
+const storage = multer.memoryStorage(); // Use memory storage for direct buffer access
+const upload = multer({ storage: storage });
 
-// Routes
 app.post('/api/upload-photo', upload.single('photo'), async (req, res) => {
   try {
     const file = req.file;
 
-    if (!file) return res.status(400).json({ success: false, message: 'No file uploaded.' });
-    if (file.mimetype !== 'image/png') return res.status(400).json({ success: false, message: 'Only PNG files are allowed.' });
+    if (!file) {
+      return res.status(400).json({ success: false, message: 'No file uploaded.' });
+    }
+
+    if (file.mimetype !== 'image/png') {
+      return res.status(400).json({ success: false, message: 'Only PNG files are allowed.' });
+    }
 
     const filePath = `api-uploads/${Date.now()}-${file.originalname}`;
 
     // Upload file to Supabase Storage
     const { error: uploadError } = await supabase.storage
       .from('qr-images')
-      .upload(filePath, file.buffer, { cacheControl: '3600', upsert: false });
+      .upload(filePath, file.buffer, {
+        cacheControl: '3600',
+        upsert: false
+      });
 
-    if (uploadError) return res.status(500).json({ success: false, message: 'File upload failed.' });
+    if (uploadError) {
+      console.error('Supabase upload error:', uploadError);
+      return res.status(500).json({ success: false, message: 'File upload failed.' });
+    }
 
+    // Get the public URL with the download parameter
     const { data: publicURLData } = supabase.storage
       .from('qr-images')
-      .getPublicUrl(filePath, { download: true });
+      .getPublicUrl(filePath, {
+        download: true,
+      });
 
-    if (!publicURLData?.publicUrl) return res.status(500).json({ success: false, message: 'Failed to get public URL.' });
+    if (!publicURLData || !publicURLData.publicUrl) {
+      return res.status(500).json({ success: false, message: 'Failed to get public URL.' });
+    }
 
     res.status(200).json({
       success: true,
@@ -59,5 +72,6 @@ app.post('/api/upload-photo', upload.single('photo'), async (req, res) => {
   }
 });
 
-// ✅ Export the Express app directly for Vercel
-export default app;
+app.listen(port, () => {
+  console.log(`API server listening at http://localhost:${port}`);
+});
